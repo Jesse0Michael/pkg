@@ -28,15 +28,21 @@ func HandleNotAllowed() http.Handler {
 	})
 }
 
-// HandlePprof returns a handler that serves runtime profiling data.
+// HandlePprof returns a handler that serves runtime profiling data. Mount it at
+// /debug/pprof/, the path pprof.Index resolves profile names from.
 func HandlePprof() http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("/", pprof.Index)
-	mux.HandleFunc("/cmdline", pprof.Cmdline)
-	mux.HandleFunc("/profile", pprof.Profile)
-	mux.HandleFunc("/symbol", pprof.Symbol)
-	mux.HandleFunc("/trace", pprof.Trace)
+	mux.HandleFunc("/debug/pprof/", pprof.Index)
+	mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+	mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+	mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+	mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
 	return mux
+}
+
+// HandleMetrics returns a handler that serves Prometheus metrics.
+func HandleMetrics() http.Handler {
+	return promhttp.Handler()
 }
 
 // HealthChecker reports whether a dependency is healthy.
