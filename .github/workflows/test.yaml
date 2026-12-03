@@ -22,26 +22,9 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Tidy Code Base
+      - name: Check Code Base
         run: |
-          make tidy
-
-      - name: Generate Code
-        run: |
-          make generate
-
-      - name: Ensure Committed Code
-        run: |
-          git status --short
-          git diff --quiet
-
-      - name: Lint Code Base
-        run: |
-          make lint
-
-      - name: Check Vulnerabilities
-        run: |
-          make vuln
+          make check
 
   test:
     name: Test

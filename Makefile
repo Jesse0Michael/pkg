@@ -1,7 +1,10 @@
-.PHONY: test build proto
-	
+.PHONY: test build proto check
+
 
 MODULES := $(shell find . -maxdepth 2 -name 'go.mod' -not -path './.git/*' -not -path './vendor/*' -exec dirname {} \; | sort | grep -v '^\.$$')
+
+# CI runs on linux/amd64, so lint and vuln analyze that platform on every machine.
+CI_PLATFORM := GOOS=linux GOARCH=amd64
 
 define modules
 	@failures=""; \
@@ -20,9 +23,10 @@ endef
 #################################################################################
 # BUILD COMMANDS
 #################################################################################
+# go work sync can raise module requirements, so it runs before go mod tidy.
 tidy:
-	$(call modules, go mod tidy)
 	go work sync
+	$(call modules, go mod tidy)
 
 generate:
 	buf generate
@@ -35,10 +39,17 @@ test:
 	$(call modules, go test -cover ./...)
 
 lint:
-	$(call modules, go tool golangci-lint run ./...)
+	$(call modules, $(CI_PLATFORM) $$(go tool -n golangci-lint) run ./...)
 
 cover:
 	go test -coverpkg ./internal/... -coverprofile coverage.out ./... && go tool cover -html=coverage.out
 
-vuln: 
-	$(call modules, go tool govulncheck -test ./...)
+vuln:
+	$(call modules, $(CI_PLATFORM) $$(go tool -n govulncheck) -test ./...)
+
+# check runs the CI lint job and fails if tidy or generate change a file.
+check: tidy generate
+	git status --short
+	git diff --quiet
+	$(MAKE) lint
+	$(MAKE) vuln
