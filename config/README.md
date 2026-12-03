@@ -96,7 +96,8 @@ port: 9090
 
 | Struct | Description |
 |---|---|
-| `AppConfig` | Environment, app name, version — auto-populated from build info via `Init()` |
+| `AppConfig` | Environment, app name, version (auto-populated from build info via `Init()`), and shutdown timeout |
+| `HealthConfig` | Port, read timeout, and metrics toggle for the health server `boot` runs |
 | `MysqlConfig` | MySQL connection with `ConnectionString()` and client constructor |
 | `PostgresConfig` | Postgres connection with pool settings and `ConnectionString()` |
 | `RedisConfig` | Redis connection with TLS and timeout settings |

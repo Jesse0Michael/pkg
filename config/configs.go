@@ -3,12 +3,20 @@ package config
 import (
 	"path"
 	"runtime/debug"
+	"time"
 )
 
 type AppConfig struct {
-	Environment string `envconfig:"ENVIRONMENT"`
-	Name        string `envconfig:"APP_NAME"`
-	Version     string `envconfig:"VERSION"`
+	Environment     string        `envconfig:"ENVIRONMENT"`
+	Name            string        `envconfig:"APP_NAME"`
+	Version         string        `envconfig:"VERSION"`
+	ShutdownTimeout time.Duration `envconfig:"SHUTDOWN_TIMEOUT" default:"10s"`
+}
+
+type HealthConfig struct {
+	HealthPort    int           `envconfig:"HEALTH_PORT" default:"9999"`
+	HealthTimeout time.Duration `envconfig:"HEALTH_TIMEOUT" default:"5s"`
+	Metrics       bool          `envconfig:"HEALTH_METRICS" default:"true"`
 }
 
 // Init populates Name and Version from Go build info
