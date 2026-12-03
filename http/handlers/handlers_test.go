@@ -193,13 +193,45 @@ func TestHandleWithMiddleware(t *testing.T) {
 }
 
 func TestHandlePprof(t *testing.T) {
-	handler := HandlePprof()
+	tests := []struct {
+		name            string
+		path            string
+		wantCode        int
+		wantContentType string
+	}{
+		{name: "index", path: "/debug/pprof/", wantCode: http.StatusOK, wantContentType: "text/html; charset=utf-8"},
+		{name: "named profile", path: "/debug/pprof/heap", wantCode: http.StatusOK, wantContentType: "application/octet-stream"},
+		{name: "named profile as text", path: "/debug/pprof/goroutine?debug=1", wantCode: http.StatusOK, wantContentType: "text/plain; charset=utf-8"},
+		{name: "cmdline", path: "/debug/pprof/cmdline", wantCode: http.StatusOK, wantContentType: "text/plain; charset=utf-8"},
+		{name: "symbol", path: "/debug/pprof/symbol", wantCode: http.StatusOK, wantContentType: "text/plain; charset=utf-8"},
+		{name: "cpu profile", path: "/debug/pprof/profile?seconds=1", wantCode: http.StatusOK, wantContentType: "application/octet-stream"},
+		{name: "trace", path: "/debug/pprof/trace?seconds=1", wantCode: http.StatusOK, wantContentType: "application/octet-stream"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			mux := http.NewServeMux()
+			mux.Handle("/debug/pprof/", HandlePprof())
 
+			w := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodGet, tt.path, nil)
+			mux.ServeHTTP(w, req)
+
+			if w.Code != tt.wantCode {
+				t.Errorf("code = %d, want %d", w.Code, tt.wantCode)
+			}
+			if got := w.Header().Get("Content-Type"); got != tt.wantContentType {
+				t.Errorf("content type = %q, want %q", got, tt.wantContentType)
+			}
+		})
+	}
+}
+
+func TestHandleMetrics(t *testing.T) {
 	w := httptest.NewRecorder()
-	req := httptest.NewRequest("GET", "/", nil)
-	handler.ServeHTTP(w, req)
+	req := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	HandleMetrics().ServeHTTP(w, req)
 
 	if w.Code != http.StatusOK {
-		t.Errorf("Response code should match\n\tExpected: %d\n\tReceived: %d", http.StatusOK, w.Code)
+		t.Errorf("code = %d, want %d", w.Code, http.StatusOK)
 	}
 }
