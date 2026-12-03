@@ -91,7 +91,7 @@ func TestDict_Values(t *testing.T) {
 
 func TestDict_AssignableToMap(t *testing.T) {
 	// Dict is a type alias, so it should be assignable to *Map[string, V].
-	var m *Map[string, int] = NewDict[int]()
+	var m *Map[string, int] = NewDict[int]() //nolint:staticcheck // the declared type is what this test asserts
 	m.Set("test-key", 1)
 
 	if v, ok := m.Get("test-key"); !ok || v != 1 {
