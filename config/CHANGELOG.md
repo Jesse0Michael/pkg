@@ -2,6 +2,13 @@
 
 All notable changes to `github.com/jesse0michael/pkg/config` will be documented in this file by Release Please.
 
+## [0.13.0](https://github.com/Jesse0Michael/pkg/compare/config/v0.12.0...config/v0.13.0) (2026-12-03)
+
+
+### Features
+
+* **config:** add AppConfig.ShutdownTimeout and HealthConfig ([c3a0b28](https://github.com/Jesse0Michael/pkg/commit/c3a0b2877e4888575fddca864336a0f2a0174ce5))
+
 ## [0.12.0](https://github.com/Jesse0Michael/pkg/compare/config/v0.11.0...config/v0.12.0) (2026-11-15)
 
 

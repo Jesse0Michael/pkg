@@ -2,6 +2,17 @@
 
 All notable changes to `github.com/jesse0michael/pkg/boot` will be documented in this file by Release Please.
 
+## [2.0.0](https://github.com/Jesse0Michael/pkg/compare/boot/v1.3.1...boot/v2.0.0) (2026-12-03)
+
+
+### ⚠ BREAKING CHANGES
+
+* **boot:** Runner.Close now takes a context.Context. The health and metrics server on :9999 only runs when the app config has a config.HealthConfig field. The module path is now github.com/jesse0michael/pkg/boot/v2.
+
+### Features
+
+* **boot:** close runners with a context and serve health from config ([53109d5](https://github.com/Jesse0Michael/pkg/commit/53109d540e36d5b2f86c458d076459eb0e305a9f))
+
 ## [1.3.1](https://github.com/Jesse0Michael/pkg/compare/boot/v1.3.0...boot/v1.3.1) (2026-11-15)
 
 

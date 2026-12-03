@@ -2,6 +2,13 @@
 
 All notable changes to `github.com/jesse0michael/pkg/auth` will be documented in this file by Release Please.
 
+## [0.8.0](https://github.com/Jesse0Michael/pkg/compare/auth/v0.7.0...auth/v0.8.0) (2026-12-03)
+
+
+### Features
+
+* **auth:** return the verified nonce in oidc.Claims ([8e959d3](https://github.com/Jesse0Michael/pkg/commit/8e959d3cc331c6d2b825c0f2ea89483a5ebd9cbf))
+
 ## [0.7.0](https://github.com/Jesse0Michael/pkg/compare/auth/v0.6.0...auth/v0.7.0) (2026-07-23)
 
 

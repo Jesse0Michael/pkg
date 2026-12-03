@@ -2,6 +2,13 @@
 
 All notable changes to `github.com/jesse0michael/pkg/http` will be documented in this file by Release Please.
 
+## [0.9.0](https://github.com/Jesse0Michael/pkg/compare/http/v0.8.1...http/v0.9.0) (2026-12-03)
+
+
+### Features
+
+* **http:** add HandleMetrics and fix HandlePprof routes ([81e2b4e](https://github.com/Jesse0Michael/pkg/commit/81e2b4e90ce600e288635913f43b87763e8a289c))
+
 ## [0.8.1](https://github.com/Jesse0Michael/pkg/compare/http/v0.8.0...http/v0.8.1) (2026-11-15)
 
 
