@@ -16,6 +16,7 @@ make lint       # Run golangci-lint across all modules
 make tidy       # Run go mod tidy across all modules
 make generate   # Run go generate across all modules
 make vuln       # Run govulncheck across all modules
+make check      # Run CI's lint job: tidy, generate, fail on diff, lint, vuln
 ```
 
 ## Architecture
@@ -24,11 +25,10 @@ make vuln       # Run govulncheck across all modules
 
 ## Before Pushing
 
-CI (`.github/workflows/test.yaml`) runs `make tidy` and `make generate` once, fails on any diff, then runs `make lint`, `make vuln` and `make test`. Reproduce it before pushing:
+Stage your changes, then run `make check test`. CI (`.github/workflows/test.yaml`) runs the same two targets, so a clean local run means a clean CI run.
 
-1. Run `make tidy` until `git diff` is clean. One run is not enough: `go work sync` runs after `go mod tidy` and changes `go.mod` again, so the next run changes `go.sum`.
-2. Run `make generate`. It can rewrite `go.work.sum`, so repeat steps 1 and 2 until neither leaves a diff.
-3. Run `make lint`, `make vuln` and `make test`. CI lints as linux/amd64, which analyzes Linux-only code a macOS run skips, so on macOS also run `GOOS=linux GOARCH=amd64 $(go tool -n golangci-lint) run ./...` in each module.
+- `check` runs `make tidy` and `make generate`, fails if either changed a file, then runs `make lint` and `make vuln`. If it fails on a diff, stage the changes it made and run it again.
+- `lint` and `vuln` analyze linux/amd64, the platform CI runs on, so a macOS run reports the same results.
 
 ## Releases
 
