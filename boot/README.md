@@ -2,12 +2,13 @@
 
 Bootstrap Go services. The `boot` module wires together logging, config loading, context cancellation, [OpenTelemetry Go SDK](https://go.opentelemetry.io/otel/v1.37.0) linkage, and background runners so your `main` package stays focused on what matters.  
 Uses [`context.WithCancelCause`](https://pkg.go.dev/context#WithCancelCause) to manage lifecycle and signal propagation.  
-Uses `config.AppConfig`/`config.OpenTelemetryConfig` to standardize resource metadata and exporter setup.
+Uses `config.AppConfig`/`config.OpenTelemetryConfig` to standardize resource metadata and exporter setup.  
+Uses `config.HealthConfig` to serve `/health` and `/metrics` on a separate port.
 
 ## Usage
 
 ```bash
-go get github.com/jesse0michael/pkg/boot
+go get github.com/jesse0michael/pkg/boot/v2
 ```
 
 ```go
@@ -15,9 +16,12 @@ package main
 
 import (
 	"context"
+	"errors"
+	"log/slog"
+	"net/http"
 	"os"
 
-	"github.com/jesse0michael/pkg/boot"
+	"github.com/jesse0michael/pkg/boot/v2"
 	"github.com/jesse0michael/pkg/config"
 	"github.com/jesse0michael/pkg/http/server"
 )
@@ -25,7 +29,8 @@ import (
 type Config struct {
 	config.AppConfig
 	config.OpenTelemetryConfig
-	server.Config
+	config.HealthConfig
+	Server server.Config
 }
 
 type Server struct {
@@ -33,12 +38,17 @@ type Server struct {
 }
 
 func (h *Server) Run(ctx context.Context, cfg Config) error {
-	h.srv = server.New(cfg.HTTP, myRouter{})
-	return h.srv.ListenAndServe()
+	h.srv = server.New(cfg.Server, myRouter{})
+	go func() {
+		if err := h.srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			slog.Error("server failed", "err", err)
+		}
+	}()
+	return nil
 }
 
-func (h *Server) Close() error {
-	return h.srv.Shutdown(context.Background())
+func (h *Server) Close(ctx context.Context) error {
+	return h.srv.Shutdown(ctx)
 }
 
 func main() {
@@ -48,6 +58,38 @@ func main() {
 	}
 }
 ```
+
+## Lifecycle
+
+1. Every runner's `Run` is called concurrently. `Run` should start its work (e.g. launch a server in a goroutine) and return; returning an error stops the app.
+2. Once every `Run` has returned, the health server starts if the config has a `config.HealthConfig` field.
+3. The app waits for SIGINT/SIGTERM, a runner error, or the health server failing to bind its port.
+4. The health server shuts down, then every runner's `Close` is called, including after a failure, so `Close` must handle a runner whose `Run` failed partway.
+5. OpenTelemetry providers are flushed and shut down.
+
+Each `Close` and shutdown gets its own deadline of `AppConfig.ShutdownTimeout` (`SHUTDOWN_TIMEOUT`, default 10s) as its context.
+
+`Run` returns the error that stopped the app, or nil on a signal.
+
+## Health
+
+Add a `config.HealthConfig` field to the app config to serve `/health` and `/metrics` on their own port:
+
+| Env var | Default | Description |
+|---|---|---|
+| `HEALTH_PORT` | `9999` | Port for the health server |
+| `HEALTH_TIMEOUT` | `5s` | Time allowed to read a request |
+| `HEALTH_METRICS` | `true` | Serve Prometheus `/metrics` |
+
+A runner that implements `handlers.HealthChecker` is included in `/health`, which returns 503 while any of them reports an error. Because the health server starts after every `Run` returns, `Healthy` can use dependencies the runner creates in `Run`:
+
+```go
+func (s *Server) Healthy(ctx context.Context) error {
+	return s.db.PingContext(ctx)
+}
+```
+
+To serve these on the application's own port instead, mount `handlers.HandleHealth` and `handlers.HandleMetrics` in the router.
 
 ## Options
 

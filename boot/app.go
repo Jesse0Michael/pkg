@@ -5,22 +5,27 @@ import (
 	"errors"
 	"log/slog"
 	"sync"
+	"time"
 
 	"github.com/jesse0michael/pkg/config"
 	"github.com/jesse0michael/pkg/http/handlers"
 	"github.com/jesse0michael/pkg/logger"
 )
 
+// Runner is a unit of work started and stopped with the App.
 type Runner[T any] interface {
+	// Run starts the work and returns once it is running.
 	Run(ctx context.Context, cfg T) error
-	Close() error
+	// Close releases the runner's resources before ctx's deadline, even if its Run failed.
+	Close(ctx context.Context) error
 }
 
 type App[T any] struct {
-	ctx     context.Context
-	cancel  context.CancelCauseFunc
-	cfg     T
-	closers []func(context.Context) error
+	ctx             context.Context
+	cancel          context.CancelCauseFunc
+	cfg             T
+	closers         []func(context.Context) error
+	shutdownTimeout time.Duration
 }
 
 func NewApp[T any](opts ...Option) *App[T] {
@@ -47,6 +52,7 @@ func NewApp[T any](opts ...Option) *App[T] {
 	}
 
 	appConfig, hasApp := structHas[config.AppConfig](cfg)
+	app.shutdownTimeout = appConfig.ShutdownTimeout
 	otelConfig, hasOtel := structHas[config.OpenTelemetryConfig](cfg)
 	if hasApp && hasOtel {
 		res, lp, tp, mp, err := SetupOpenTelemetry(ctx, appConfig, otelConfig)
@@ -74,8 +80,14 @@ func (a *App[T]) Run(runners ...Runner[T]) error {
 		return context.Cause(a.ctx)
 	}
 
+	healthCfg, hasHealth := structHas[config.HealthConfig](a.cfg)
+	health := &healthRunner{cfg: healthCfg}
+
 	var wg sync.WaitGroup
 	for _, runner := range runners {
+		if checker, ok := runner.(handlers.HealthChecker); ok {
+			health.checkers = append(health.checkers, checker)
+		}
 		wg.Add(1)
 		go func(r Runner[T]) {
 			defer wg.Done()
@@ -86,25 +98,43 @@ func (a *App[T]) Run(runners ...Runner[T]) error {
 	}
 	wg.Wait()
 
-	handlers.ServeHealthCheckMetrics(a.ctx)
-
-	<-a.ctx.Done()
-	if err := context.Cause(a.ctx); err != nil && !errors.Is(err, context.Canceled) {
-		slog.Error("app done with error", "err", err)
-		return err
-	}
-
-	for _, r := range runners {
-		r.Close()
-	}
-
-	for _, shutdown := range a.closers {
-		shutdownCtx := context.Background()
-		if err := shutdown(shutdownCtx); err != nil {
-			slog.Error("failed to shutdown provider", "err", err)
+	if hasHealth {
+		if err := health.Run(a.ctx); err != nil {
+			a.cancel(err)
 		}
 	}
 
+	<-a.ctx.Done()
+	err := context.Cause(a.ctx)
+	if errors.Is(err, context.Canceled) {
+		err = nil
+	}
+	if err != nil {
+		slog.Error("app done with error", "err", err)
+	}
+
+	healthCtx, cancel := context.WithTimeout(context.Background(), a.shutdownTimeout)
+	if closeErr := health.Close(healthCtx); closeErr != nil {
+		slog.Error("failed to close health", "err", closeErr)
+	}
+	cancel()
+
+	for _, r := range runners {
+		closeCtx, cancel := context.WithTimeout(context.Background(), a.shutdownTimeout)
+		if closeErr := r.Close(closeCtx); closeErr != nil {
+			slog.Error("failed to close runner", "err", closeErr)
+		}
+		cancel()
+	}
+
+	for _, shutdown := range a.closers {
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), a.shutdownTimeout)
+		if err := shutdown(shutdownCtx); err != nil {
+			slog.Error("failed to shutdown", "err", err)
+		}
+		cancel()
+	}
+
 	slog.Info("exiting")
-	return nil
+	return err
 }
