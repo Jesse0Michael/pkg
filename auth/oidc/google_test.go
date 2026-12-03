@@ -46,6 +46,28 @@ func TestGoogleAuth_Verify(t *testing.T) {
 			},
 		},
 		{
+			name:      "valid token with nonce",
+			clientIDs: []string{"test-client"},
+			token: func(issuer string, key *rsa.PrivateKey) string {
+				return signTestToken(t, key, testTokenClaims{
+					Issuer:   issuer,
+					Subject:  "test-subject",
+					Audience: []string{"test-client"},
+					Email:    "test@example.com",
+					Nonce:    "test-nonce",
+				})
+			},
+			want: &Claims{
+				Provider:      "google",
+				Subject:       "test-subject",
+				Email:         "test@example.com",
+				EmailVerified: true,
+				Name:          "test-name",
+				Picture:       "test-picture",
+				Nonce:         "test-nonce",
+			},
+		},
+		{
 			name:      "wrong audience",
 			clientIDs: []string{"test-client"},
 			token: func(issuer string, key *rsa.PrivateKey) string {
@@ -123,12 +145,13 @@ type testTokenClaims struct {
 	Subject  string
 	Audience []string
 	Email    string
+	Nonce    string
 }
 
 func signTestToken(t *testing.T, key *rsa.PrivateKey, claims testTokenClaims) string {
 	t.Helper()
 	now := time.Now()
-	token := jwt.NewWithClaims(jwt.SigningMethodRS256, jwt.MapClaims{
+	mapClaims := jwt.MapClaims{
 		"iss":            claims.Issuer,
 		"sub":            claims.Subject,
 		"aud":            claims.Audience,
@@ -138,7 +161,11 @@ func signTestToken(t *testing.T, key *rsa.PrivateKey, claims testTokenClaims) st
 		"email_verified": true,
 		"name":           "test-name",
 		"picture":        "test-picture",
-	})
+	}
+	if claims.Nonce != "" {
+		mapClaims["nonce"] = claims.Nonce
+	}
+	token := jwt.NewWithClaims(jwt.SigningMethodRS256, mapClaims)
 	signed, err := token.SignedString(key)
 	if err != nil {
 		t.Fatalf("failed to sign token: %v", err)
