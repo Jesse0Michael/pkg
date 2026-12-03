@@ -67,5 +67,6 @@ func (g *GoogleAuth) Verify(ctx context.Context, rawIDToken string) (*Claims, er
 		EmailVerified: raw.EmailVerified,
 		Name:          raw.Name,
 		Picture:       raw.Picture,
+		Nonce:         tok.Nonce,
 	}, nil
 }

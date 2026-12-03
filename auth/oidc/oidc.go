@@ -18,4 +18,6 @@ type Claims struct {
 	EmailVerified bool
 	Name          string
 	Picture       string
+	// Nonce binds the token to the sign-in request that produced it.
+	Nonce string
 }
