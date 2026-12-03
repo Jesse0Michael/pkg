@@ -1,4 +1,4 @@
-.PHONY: test build proto check
+.PHONY: test build proto
 
 
 MODULES := $(shell find . -maxdepth 2 -name 'go.mod' -not -path './.git/*' -not -path './vendor/*' -exec dirname {} \; | sort | grep -v '^\.$$')
@@ -38,18 +38,15 @@ generate:
 test:
 	$(call modules, go test -cover ./...)
 
-lint:
+# lint fails if tidy or generate change a file, then runs golangci-lint and govulncheck.
+lint: tidy generate
+	git status --short
+	git diff --quiet
 	$(call modules, $(CI_PLATFORM) $$(go tool -n golangci-lint) run ./...)
+	$(MAKE) vuln
 
 cover:
 	go test -coverpkg ./internal/... -coverprofile coverage.out ./... && go tool cover -html=coverage.out
 
 vuln:
 	$(call modules, $(CI_PLATFORM) $$(go tool -n govulncheck) -test ./...)
-
-# check runs the CI lint job and fails if tidy or generate change a file.
-check: tidy generate
-	git status --short
-	git diff --quiet
-	$(MAKE) lint
-	$(MAKE) vuln
