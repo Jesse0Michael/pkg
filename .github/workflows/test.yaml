@@ -22,9 +22,9 @@ jobs:
         with:
           github_token: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Check Code Base
+      - name: Lint Code Base
         run: |
-          make check
+          make lint
 
   test:
     name: Test
