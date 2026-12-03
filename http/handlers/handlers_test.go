@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestHandleHandleNotFound(t *testing.T) {
@@ -106,9 +107,17 @@ func TestHandleHealth_WithCheckers(t *testing.T) {
 func TestServeHealthCheckMetrics(t *testing.T) {
 	go ServeHealthCheckMetrics(t.Context())
 
-	resp, err := http.Get("http://localhost:9999/health")
+	// The server listens in a goroutine, so wait for it to accept connections.
+	var resp *http.Response
+	var err error
+	for range 100 {
+		if resp, err = http.Get("http://localhost:9999/health"); err == nil {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 	if err != nil {
-		t.Errorf("Should not fail to make health request: %s", err.Error())
+		t.Fatalf("Should not fail to make health request: %s", err.Error())
 	}
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("/health returned status code: %d expected: %d", resp.StatusCode, http.StatusOK)
@@ -121,7 +130,7 @@ func TestServeHealthCheckMetrics(t *testing.T) {
 
 	resp, err = http.Get("http://localhost:9999/metrics")
 	if err != nil {
-		t.Errorf("Should not fail to make metrics request: %s", err.Error())
+		t.Fatalf("Should not fail to make metrics request: %s", err.Error())
 	}
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("/metrics returned status code: %d expected: %d", resp.StatusCode, http.StatusOK)
