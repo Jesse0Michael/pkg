@@ -27,8 +27,8 @@ make vuln       # Run govulncheck across all modules
 CI (`.github/workflows/test.yaml`) runs `make tidy` and `make generate` once, fails on any diff, then runs `make lint` and `make test`. Reproduce it before pushing:
 
 1. Run `make tidy` until `git diff` is clean. One run is not enough: `go work sync` runs after `go mod tidy` and changes `go.mod` again, so the next run changes `go.sum`.
-2. Run `make generate` and confirm there is no diff.
-3. Run `make lint` and `make test`.
+2. Run `make generate`. It can rewrite `go.work.sum`, so repeat steps 1 and 2 until neither leaves a diff.
+3. Run `make lint` and `make test`. CI lints as linux/amd64, which analyzes Linux-only code a macOS run skips, so on macOS also run `GOOS=linux GOARCH=amd64 $(go tool -n golangci-lint) run ./...` in each module.
 
 ## Releases
 
