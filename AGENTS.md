@@ -12,11 +12,10 @@ Packages: `auth`, `boot`, `cache`, `config`, `data`, `grpc`, `http`, `logger`, `
 
 ```bash
 make test       # Run tests with coverage across all modules
-make lint       # Run golangci-lint across all modules
+make lint       # Run CI's lint job: tidy, generate, fail on diff, golangci-lint, govulncheck
 make tidy       # Run go mod tidy across all modules
 make generate   # Run go generate across all modules
 make vuln       # Run govulncheck across all modules
-make check      # Run CI's lint job: tidy, generate, fail on diff, lint, vuln
 ```
 
 ## Architecture
@@ -25,9 +24,9 @@ make check      # Run CI's lint job: tidy, generate, fail on diff, lint, vuln
 
 ## Before Pushing
 
-Stage your changes, then run `make check test`. CI (`.github/workflows/test.yaml`) runs the same two targets, so a clean local run means a clean CI run.
+Stage your changes, then run `make lint test`, the same targets CI (`.github/workflows/test.yaml`) runs.
 
-- `check` runs `make tidy` and `make generate`, fails if either changed a file, then runs `make lint` and `make vuln`. If it fails on a diff, stage the changes it made and run it again.
+- `lint` runs `make tidy` and `make generate` and fails if either changed a file. Stage the changes it made and run it again.
 - `lint` and `vuln` analyze linux/amd64, the platform CI runs on, so a macOS run reports the same results.
 
 ## Releases
