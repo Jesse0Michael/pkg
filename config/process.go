@@ -5,11 +5,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 
-	"github.com/alexflint/go-arg"
+	"github.com/alexflint/go-scalar"
 	"github.com/joho/godotenv"
 	"github.com/kelseyhightower/envconfig"
+	"github.com/spf13/pflag"
 	"gopkg.in/yaml.v3"
 )
 
@@ -74,13 +76,144 @@ func New[T any](opts ...Option) (T, error) {
 }
 
 func parseArgs(args []string, cfg any) error {
-	p, err := arg.NewParser(arg.Config{IgnoreEnv: true, IgnoreDefault: true}, cfg)
-	if err != nil {
+	flags := pflag.NewFlagSet("config", pflag.ContinueOnError)
+	// The application owns the command line: its own flags and subcommands are
+	// skipped, and New never prints usage.
+	flags.ParseErrorsAllowlist.UnknownFlagsHandling = pflag.IgnoreUnknownFlag
+	flags.Usage = func() {}
+
+	if err := addArgFlags(flags, reflect.ValueOf(cfg).Elem()); err != nil {
 		return err
 	}
-	if err := p.Parse(args); err != nil && !strings.HasPrefix(err.Error(), "unknown argument") {
-		return err
+	return flags.Parse(args)
+}
+
+// addArgFlags registers a flag for every field tagged `arg:"--name"` or
+// `arg:"--name,-n"`, searching embedded structs and untagged struct fields.
+func addArgFlags(flags *pflag.FlagSet, v reflect.Value) error {
+	for i := range v.NumField() {
+		field := v.Type().Field(i)
+		value := v.Field(i)
+
+		tag, tagged := field.Tag.Lookup("arg")
+		if tag == "-" {
+			continue
+		}
+		if !tagged {
+			// Exported fields of an unexported embedded struct are still settable.
+			if value.Kind() == reflect.Struct && (field.IsExported() || field.Anonymous) {
+				if err := addArgFlags(flags, value); err != nil {
+					return err
+				}
+			}
+			continue
+		}
+		if !value.CanSet() {
+			return fmt.Errorf("field %s has an arg tag but is unexported", field.Name)
+		}
+
+		var long, short string
+		for part := range strings.SplitSeq(tag, ",") {
+			part = strings.TrimSpace(part)
+			switch {
+			case len(part) > 2 && strings.HasPrefix(part, "--"):
+				long = part[2:]
+			case len(part) == 2 && part[0] == '-' && part[1] != '-':
+				short = part[1:]
+			default:
+				return fmt.Errorf(`field %s has arg tag %q, want "--name" or "--name,-n"`, field.Name, tag)
+			}
+		}
+		if long == "" {
+			return fmt.Errorf(`field %s has arg tag %q, want "--name" or "--name,-n"`, field.Name, tag)
+		}
+		if !isArgType(field.Type) {
+			return fmt.Errorf("field %s has an arg tag but a flag cannot set its type %s", field.Name, field.Type)
+		}
+		if flags.Lookup(long) != nil {
+			return fmt.Errorf("flag --%s is on more than one field", long)
+		}
+		if short != "" && flags.ShorthandLookup(short) != nil {
+			return fmt.Errorf("flag -%s is on more than one field", short)
+		}
+
+		flag := flags.VarPF(&argValue{field: value}, long, short, "")
+		boolType := field.Type
+		if boolType.Kind() == reflect.Pointer {
+			boolType = boolType.Elem()
+		}
+		if boolType.Kind() == reflect.Bool {
+			// A bare --name sets true; --name=false still sets false.
+			flag.NoOptDefVal = "true"
+		}
 	}
+	return nil
+}
+
+// isArgType reports whether a flag can set a field of type t: a scalar, or a slice or map of scalars.
+func isArgType(t reflect.Type) bool {
+	switch {
+	case scalar.CanParse(t):
+		return true
+	case t.Kind() == reflect.Slice:
+		return scalar.CanParse(t.Elem())
+	case t.Kind() == reflect.Map:
+		return scalar.CanParse(t.Key()) && scalar.CanParse(t.Elem())
+	default:
+		return false
+	}
+}
+
+// argValue sets a config field from a flag. The first flag replaces a slice loaded by
+// earlier sources and repeats append to it; each map flag adds one key=value pair.
+type argValue struct {
+	field reflect.Value
+	set   bool
+}
+
+func (a *argValue) String() string {
+	return fmt.Sprint(a.field.Interface())
+}
+
+func (a *argValue) Type() string {
+	return a.field.Type().String()
+}
+
+func (a *argValue) Set(s string) error {
+	t := a.field.Type()
+	switch {
+	case scalar.CanParse(t):
+		if err := scalar.ParseValue(a.field, s); err != nil {
+			return err
+		}
+	case t.Kind() == reflect.Slice:
+		elem := reflect.New(t.Elem()).Elem()
+		if err := scalar.ParseValue(elem, s); err != nil {
+			return err
+		}
+		if !a.set {
+			a.field.SetZero()
+		}
+		a.field.Set(reflect.Append(a.field, elem))
+	case t.Kind() == reflect.Map:
+		k, v, ok := strings.Cut(s, "=")
+		if !ok {
+			return fmt.Errorf("%q is not a key=value pair", s)
+		}
+		key := reflect.New(t.Key()).Elem()
+		if err := scalar.ParseValue(key, k); err != nil {
+			return err
+		}
+		val := reflect.New(t.Elem()).Elem()
+		if err := scalar.ParseValue(val, v); err != nil {
+			return err
+		}
+		if a.field.IsNil() {
+			a.field.Set(reflect.MakeMap(t))
+		}
+		a.field.SetMapIndex(key, val)
+	}
+	a.set = true
 	return nil
 }
 

@@ -148,16 +148,20 @@ func TestLoadEnv(t *testing.T) {
 }
 
 func TestNew(t *testing.T) {
+	type testNewGameConfig struct {
+		Heartbeat time.Duration `envconfig:"HEARTBEAT"`
+	}
 	type testNewConfig struct {
-		Environment string            `envconfig:"ENVIRONMENT" default:"development" help:"deployment environment"`
-		Host        string            `envconfig:"HOST" default:"localhost" help:"server host"`
-		Port        int               `envconfig:"PORT" default:"8080" help:"server port"`
-		Debug       bool              `envconfig:"DEBUG" help:"enable debug mode"`
-		Rate        float64           `envconfig:"RATE" default:"1.5" help:"rate limit"`
-		Timeout     time.Duration     `envconfig:"TIMEOUT" default:"30s" help:"request timeout"`
-		Secret      string            `envconfig:"SECRET" default:"shh" arg:"-"`
-		Items       []string          `envconfig:"ITEMS"`
-		Tags        map[string]string `envconfig:"TAGS"`
+		Environment string            `envconfig:"ENVIRONMENT" default:"development" arg:"--environment"`
+		Host        string            `envconfig:"HOST" default:"localhost" arg:"--host"`
+		Port        int               `envconfig:"PORT" default:"8080" arg:"--port"`
+		Debug       bool              `envconfig:"DEBUG" arg:"--debug"`
+		Rate        float64           `envconfig:"RATE" default:"1.5" arg:"--rate"`
+		Timeout     time.Duration     `envconfig:"TIMEOUT" default:"30s" arg:"--timeout"`
+		Secret      string            `envconfig:"SECRET" default:"shh"`
+		Items       []string          `envconfig:"ITEMS" arg:"--items"`
+		Tags        map[string]string `envconfig:"TAGS" arg:"--tags"`
+		Game        testNewGameConfig
 	}
 	tests := []struct {
 		name     string
@@ -386,7 +390,7 @@ func TestNew(t *testing.T) {
 			envSetup: func(t *testing.T) {
 				t.Setenv("ITEMS", "env-item-1,env-item-2")
 			},
-			args: []string{"--items", "cli-item-1", "cli-item-2"},
+			args: []string{"--items", "cli-item-1", "--items", "cli-item-2"},
 			opts: []Option{
 				WithFile("testdata/global.json"),
 			},
@@ -429,7 +433,23 @@ func TestNew(t *testing.T) {
 			},
 		},
 		{
-			name:     "arg excluded field is ignored",
+			name: "cli args merge map keys",
+			envSetup: func(t *testing.T) {
+				t.Setenv("TAGS", "region:us,tier:free")
+			},
+			args: []string{"--tags", "tier=pro", "--tags", "source=cli"},
+			want: testNewConfig{
+				Environment: "development",
+				Host:        "localhost",
+				Port:        8080,
+				Rate:        1.5,
+				Timeout:     30 * time.Second,
+				Secret:      "shh",
+				Tags:        map[string]string{"region": "us", "tier": "pro", "source": "cli"},
+			},
+		},
+		{
+			name:     "untagged field is not a flag",
 			envSetup: func(t *testing.T) {},
 			args:     []string{"--secret", "hacked"},
 			want: testNewConfig{
@@ -439,6 +459,37 @@ func TestNew(t *testing.T) {
 				Rate:        1.5,
 				Timeout:     30 * time.Second,
 				Secret:      "shh",
+			},
+		},
+		{
+			name: "config group without cli args",
+			envSetup: func(t *testing.T) {
+				t.Setenv("GAME_HEARTBEAT", "2s")
+			},
+			want: testNewConfig{
+				Environment: "development",
+				Host:        "localhost",
+				Port:        8080,
+				Rate:        1.5,
+				Timeout:     30 * time.Second,
+				Secret:      "shh",
+				Game:        testNewGameConfig{Heartbeat: 2 * time.Second},
+			},
+		},
+		{
+			name: "config group with cli args",
+			envSetup: func(t *testing.T) {
+				t.Setenv("GAME_HEARTBEAT", "2s")
+			},
+			args: []string{"--port", "9000"},
+			want: testNewConfig{
+				Environment: "development",
+				Host:        "localhost",
+				Port:        9000,
+				Rate:        1.5,
+				Timeout:     30 * time.Second,
+				Secret:      "shh",
+				Game:        testNewGameConfig{Heartbeat: 2 * time.Second},
 			},
 		},
 		{
@@ -493,4 +544,156 @@ func TestNew(t *testing.T) {
 			t.Error("New[map[string]string]() should have failed")
 		}
 	})
+}
+
+func TestParseArgs(t *testing.T) {
+	type argsGroup struct {
+		Heartbeat time.Duration `arg:"--heartbeat"`
+		Name      string
+	}
+	type argsEmbedded struct {
+		Debug bool `arg:"--debug"`
+	}
+	type argsConfig struct {
+		argsEmbedded
+		Port   int            `arg:"--port,-p"`
+		Count  *int           `arg:"--count"`
+		Limits map[string]int `arg:"--limits"`
+		Name   string
+		Game   argsGroup
+		Hidden argsGroup `arg:"-"`
+	}
+	tests := []struct {
+		name    string
+		args    []string
+		cfg     any
+		want    any
+		wantErr bool
+	}{
+		{
+			name: "no args",
+			args: []string{},
+			cfg:  &argsConfig{Port: 8080, Game: argsGroup{Heartbeat: 2 * time.Second}},
+			want: &argsConfig{Port: 8080, Game: argsGroup{Heartbeat: 2 * time.Second}},
+		},
+		{
+			name: "short and equals forms",
+			args: []string{"-p", "9000", "--count=3"},
+			cfg:  &argsConfig{},
+			want: &argsConfig{Port: 9000, Count: new(3)},
+		},
+		{
+			name: "tagged fields in embedded struct and config group",
+			args: []string{"--debug", "--heartbeat", "3s"},
+			cfg:  &argsConfig{Game: argsGroup{Heartbeat: 2 * time.Second, Name: "test-game"}},
+			want: &argsConfig{
+				argsEmbedded: argsEmbedded{Debug: true},
+				Game:         argsGroup{Heartbeat: 3 * time.Second, Name: "test-game"},
+			},
+		},
+		{
+			name: "bool flag set to false",
+			args: []string{"--debug=false"},
+			cfg:  &argsConfig{argsEmbedded: argsEmbedded{Debug: true}},
+			want: &argsConfig{},
+		},
+		{
+			name: "map flags parse values",
+			args: []string{"--limits", "test-limit-1=1", "--limits", "test-limit-2=2"},
+			cfg:  &argsConfig{},
+			want: &argsConfig{Limits: map[string]int{"test-limit-1": 1, "test-limit-2": 2}},
+		},
+		{
+			name: "untagged field is not a flag",
+			args: []string{"--name", "test-name"},
+			cfg:  &argsConfig{},
+			want: &argsConfig{},
+		},
+		{
+			name: "unknown flags and positional args are skipped",
+			args: []string{"github", "--organization", "test-org", "--verbose", "--port", "9000", "test-arg"},
+			cfg:  &argsConfig{},
+			want: &argsConfig{Port: 9000},
+		},
+		{
+			name:    "invalid value",
+			args:    []string{"--port", "test-port"},
+			cfg:     &argsConfig{},
+			wantErr: true,
+		},
+		{
+			name:    "map flag without key=value",
+			args:    []string{"--limits", "test-limit"},
+			cfg:     &argsConfig{},
+			wantErr: true,
+		},
+		{
+			name:    "help requested",
+			args:    []string{"--help"},
+			cfg:     &argsConfig{},
+			wantErr: true,
+		},
+		{
+			name: "same flag on two fields",
+			args: []string{},
+			cfg: &struct {
+				Primary argsGroup
+				Replica argsGroup
+			}{},
+			wantErr: true,
+		},
+		{
+			name: "same short flag on two fields",
+			args: []string{},
+			cfg: &struct {
+				Port int `arg:"--port,-p"`
+				Pool int `arg:"--pool,-p"`
+			}{},
+			wantErr: true,
+		},
+		{
+			name: "tag without a long name",
+			args: []string{},
+			cfg: &struct {
+				Port int `arg:"-p"`
+			}{},
+			wantErr: true,
+		},
+		{
+			name: "unrecognized tag",
+			args: []string{},
+			cfg: &struct {
+				Port int `arg:"positional"`
+			}{},
+			wantErr: true,
+		},
+		{
+			name: "tagged field is unexported",
+			args: []string{},
+			cfg: &struct {
+				port int `arg:"--port"`
+			}{},
+			wantErr: true,
+		},
+		{
+			name: "tagged field type a flag cannot set",
+			args: []string{},
+			cfg: &struct {
+				Game argsGroup `arg:"--game"`
+			}{},
+			wantErr: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := parseArgs(tt.args, tt.cfg)
+
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("parseArgs() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !tt.wantErr && !reflect.DeepEqual(tt.cfg, tt.want) {
+				t.Errorf("parseArgs() = %+v, want %+v", tt.cfg, tt.want)
+			}
+		})
+	}
 }
