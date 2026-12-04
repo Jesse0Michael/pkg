@@ -64,17 +64,30 @@ type Initializer interface {
 
 ### CLI Args
 
-CLI arguments from `os.Args[1:]` are automatically parsed into the config struct.
-Fields are exposed as flags by default; use `arg:"-"` to exclude a field.
-Unknown arguments are silently ignored.
+Fields tagged `arg:"--name"` or `arg:"--name,-n"` are set from the CLI arguments in `os.Args[1:]`.
+Untagged fields are not flags. Tagged fields are found inside embedded structs and config groups,
+so a group needs no tag of its own; `arg:"-"` skips a field or a whole group.
 
 ```go
 type Config struct {
-    Host   string `envconfig:"HOST" default:"localhost" help:"server host"`
-    Port   int    `envconfig:"PORT" default:"8080" help:"server port"`
-    Secret string `envconfig:"SECRET" arg:"-"`
+    Host   string `envconfig:"HOST" default:"localhost" arg:"--host"`
+    Port   int    `envconfig:"PORT" default:"8080" arg:"--port,-p"`
+    Secret string `envconfig:"SECRET"`
+    MySQL  config.MysqlConfig
 }
 ```
+
+| Field type | Flag |
+|---|---|
+| Scalar (`string`, numbers, `time.Duration`, `encoding.TextUnmarshaler`, ...) | `--port 9000`, `--port=9000`, `-p 9000` |
+| `bool` | `--debug` sets true, `--debug=false` sets false |
+| Slice | `--items a --items b`; the first flag replaces the value from earlier sources |
+| Map | `--tags key=value`, repeatable; keys merge into the value from earlier sources |
+
+Arguments that match no flag, such as the application's own flags and subcommands, are ignored.
+`--help` and `-h` make `New` return an error. A malformed `arg` tag, a tagged field of a type a
+flag cannot set, or a flag name used on two fields also make `New` return an error, even when
+no arguments are given.
 
 ## Config File Example
 
