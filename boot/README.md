@@ -104,7 +104,7 @@ Configuration is loaded using the `config` package with the following precedence
 
 **`Init()` < struct defaults < env vars < config files (in order) < CLI args**
 
-CLI arguments from `os.Args[1:]` are automatically parsed into the config struct. Use `arg:"-"` to exclude fields. Config structs can implement `config.Initializer` to set dynamic initial values (e.g. `AppConfig` auto-populates name and version from build info). See the [config README](../config/README.md) for full details.
+Fields tagged `arg:"--name"` or `arg:"--name,-n"` are set from the CLI arguments in `os.Args[1:]`; untagged fields are not flags. Config structs can implement `config.Initializer` to set dynamic initial values (e.g. `AppConfig` auto-populates name and version from build info). See the [config README](../config/README.md) for full details.
 
 ```go
 app := boot.NewApp[Config](
